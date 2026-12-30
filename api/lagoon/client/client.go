@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/machinebox/graphql"
 )
@@ -23,22 +24,27 @@ type Client struct {
 	endpoint  string
 	client    *graphql.Client
 	version   string // version of the lagoon api you're connecting to
+	debugLog  *log.Logger
 }
 
 // New creates a new Client for the given endpoint.
 func New(endpoint, userAgent, version string, token *string, debug bool) *Client {
 	if debug {
+		l := log.New(os.Stderr, "graphql", 0)
 		return &Client{
+			debugLog:  l,
 			version:   version,
 			userAgent: userAgent,
 			token:     token,
 			endpoint:  endpoint,
 			client: graphql.NewClient(endpoint,
-				// enable debug logging to stderr
+				// enable debug logging to stderr + with secrets redacted
 				func(c *graphql.Client) {
-					l := log.New(os.Stderr, "graphql", 0)
 					c.Log = func(s string) {
-						l.Println(s)
+						// log vars in doRequest so we can redact them cleanly
+						if !strings.HasPrefix(s, ">> variables:") {
+							l.Println(redact(s))
+						}
 					}
 				}),
 		}
@@ -75,6 +81,11 @@ func (c *Client) doRequest(query string, varStruct interface{}) (*graphql.Reques
 	req := graphql.NewRequest(query)
 	for key, value := range vars {
 		req.Var(key, value)
+	}
+	if c.debugLog != nil {
+		if b, err := json.Marshal(vars); err == nil {
+			c.debugLog.Println(redact(">> variables: " + string(b)))
+		}
 	}
 
 	headers := map[string]string{
